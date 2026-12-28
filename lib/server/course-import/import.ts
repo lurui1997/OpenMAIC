@@ -13,6 +13,7 @@ import { nanoid } from 'nanoid';
 
 import { importPptxLocally, UnreadableFileError } from '@/lib/document/local-parser/run';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
+import { toDataUri } from '@/lib/export/inline-assets-shared';
 import {
   importedDocument,
   storeImportedAudio,
@@ -203,9 +204,15 @@ async function packageCourse(claim: Claim, signal: AbortSignal): Promise<AppDocu
     signal.throwIfAborted();
     return installProjectPackage(job.ownerId, project);
   });
-  return buildCourse(archive, bound, job.id, ({ path, ...file }) => {
+  return buildCourse(archive, bound, job.id, async ({ path, ...file }) => {
     storedBytes += archive.files.get(path)!;
     const progress = totalBytes > 0 ? storedBytes / totalBytes : 1;
+    // Like the editor and PowerPoint importer, keep SVGs inline. The asset server only
+    // offers them as downloads. Encoding the bytes needs no working SVG decoder.
+    if (file.kind === 'image' && file.mimeType === 'image/svg+xml') {
+      signal.throwIfAborted();
+      return toDataUri(await archive.read(path), file.mimeType);
+    }
     return storeFile({ ...file, key: path, read: () => archive.read(path) }, progress);
   });
 }
